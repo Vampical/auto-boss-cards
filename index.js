@@ -212,6 +212,12 @@ class NetworkMod {
         this.statSources = null;
         this.damageSkills = [];
         this.learnedSkillRanks = null;
+        this.learnedPassives = new Set();
+        this.equipmentBuffer = null;
+        this.equipment = null;
+        this.damagePassives = [];
+        this.damagePassivesRequest = null;
+        this.damagePassivesLoading = false;
         this.activeProcBuffs = new Set();
         this.blocked = false;
         this.lastNotice = "";
@@ -254,6 +260,16 @@ class NetworkMod {
             if (this.me.gameId === null) return;
 
             this.learnedSkillRanks = damage.skillRanks(event.skills, this.learnedSkillRanks);
+
+            for (const skill of event.skills) {
+                const id = Number(skill.id);
+
+                if (!skill.active && Number.isSafeInteger(id) && id > 0) {
+                    this.learnedPassives.add(id);
+                }
+            }
+
+            this.loadDamagePassives();
             this.schedule();
         });
 
@@ -415,6 +431,29 @@ class NetworkMod {
             }
         });
 
+        this.hook("S_ITEMLIST", this.mod.majorPatchVersion >= 96 ? 4 : 3, event => {
+            if (!this.isMe(event.gameId) || event.container !== 14) return;
+
+            if (event.first) this.equipmentBuffer = [];
+
+            if (!this.equipmentBuffer) return;
+
+            this.equipmentBuffer.push(...event.items.map(item => ({
+                id: item.id,
+                passives: [
+                    ...(item.passivitySets?.[item.passivitySet]?.passivities || []),
+                    ...(item.mergedPassivities || [])
+                ].filter(id => id > 0),
+                crystals: (item.crystals || []).filter(id => id > 0)
+            })));
+
+            if (!event.more) {
+                this.equipment = this.equipmentBuffer;
+                this.equipmentBuffer = null;
+                this.loadDamagePassives();
+            }
+        }, true);
+
         this.hook("S_PLAYER_STAT_UPDATE", "*", event => {
             this.playerStats = damage.playerStats(event);
 
@@ -570,6 +609,36 @@ class NetworkMod {
         }
 
         this.cancelTimers();
+    }
+
+    async loadDamagePassives() {
+        if (!this.equipment && !this.learnedPassives.size) return;
+
+        const equipment = this.equipment || [];
+        const learned = [...this.learnedPassives].sort((a, b) => a - b);
+        const request = { key: JSON.stringify([equipment, learned]) };
+
+        if (request.key === this.damagePassivesRequest?.key) return;
+
+        this.damagePassivesRequest = request;
+        this.damagePassivesLoading = true;
+
+        try {
+            const passives = await this.catalog.damagePassives(equipment, learned);
+
+            if (this.destroyed || this.damagePassivesRequest !== request) return;
+
+            this.damagePassives = passives;
+        } catch (error) {
+            if (this.destroyed || this.damagePassivesRequest !== request) return;
+
+            this.damagePassivesRequest = null;
+            this.damagePassives = [];
+            this.debug(`Damage passives: ${error.message || error}`);
+        }
+
+        this.damagePassivesLoading = false;
+        this.schedule();
     }
 
     async loadDamageSkills() {
@@ -785,11 +854,26 @@ class NetworkMod {
             return null;
 
         if (powerMode) {
+            if (this.damagePassivesLoading) return null;
+
             context.damage = damage.profile(this.playerStats, this.damageSkills, mode.profileMetric, this.learnedSkillRanks, mode.criticalChance);
             const sources = this.statSources;
 
             if (!context.damage || !damage.DAMAGE_STATS.every(key => Number.isFinite(context.damage.stats[key])) || !Number.isFinite(this.playerStats.genericCritical) || !sources?.cards || !this.combinesReady || !sources.combines)
                 return null;
+
+            // Estimate frontal hits for lancer and brawler in their tank role.
+            const frontal = this.me.job === 1 || this.me.job === 10;
+
+            context.damage.damageBonus = this.damagePassives.reduce((bonus, passive) => {
+                if (passive.frontal && !frontal) return bonus;
+
+                if (passive.size !== "all" && passive.size !== "any" && passive.size !== context.size) return bonus;
+
+                if (passive.species && (!context.useSpecies || passive.species !== context.species)) return bonus;
+
+                return Math.fround(bonus + passive.amount);
+            }, 0);
 
             // Rebase against the loadout and procs captured with the stat update.
             // A respawn can arrive between a state change and the next stat packet.
@@ -847,12 +931,21 @@ class NetworkMod {
         }
 
         let damageGain = null;
+        let cardHitDamageGain = 0;
 
         if (context.damage) {
             const baseline = damage.damageValue(context.damage);
             const total = combines ? damage.damageValue(context.damage, combines.bonuses) : deck.damageScore;
 
             if (baseline > 0 && Number.isFinite(total)) damageGain = total / baseline - 1;
+
+            if (deck.damageBonus) {
+                const totalHitBonus = combines ? combines.bonuses.damageBonus || 0 : deck.damageBonus + (context.fixedEffects?.additive.damageBonus || 0);
+                const withoutCards = (context.damage.damageBonus || 0) + totalHitBonus - deck.damageBonus;
+                const hitBase = damage.hitMultiplier(withoutCards);
+
+                if (hitBase > 0) cardHitDamageGain = damage.hitMultiplier(withoutCards + deck.damageBonus) / hitBase - 1;
+            }
         }
 
         return {
@@ -865,6 +958,7 @@ class NetworkMod {
             damageMode,
             powerMode,
             damageGain,
+            cardHitDamageGain,
             damageType: context.damage?.type,
             criticalChance: context.damage?.criticalChance,
             healerSupport,
@@ -1110,8 +1204,8 @@ class NetworkMod {
         }) + this.t("deckPiercing", {
             stat: statName(this.language, `${plan.damageType}Piercing`),
             value: format(plan.deck.piercing)
-        }) + (plan.deck.damageBonus ? this.t("deckDamageBonus", {
-            value: format(plan.deck.damageBonus * 100)
+        }) + (plan.cardHitDamageGain ? this.t("deckDamageBonus", {
+            value: format(plan.cardHitDamageGain * 100)
         }) : "") + this.t("deckReference", { resistance: damage.REFERENCE_RESISTANCE }) : "");
     }
 
@@ -1300,6 +1394,9 @@ class NetworkMod {
             "statSources",
             "damageSkills",
             "learnedSkillRanks",
+            "learnedPassives",
+            "equipment",
+            "damagePassives",
             "activeProcBuffs"
         ]) {
             state[key] = this[key];
@@ -1336,12 +1433,17 @@ class NetworkMod {
             "statSources",
             "damageSkills",
             "learnedSkillRanks",
+            "learnedPassives",
+            "equipment",
+            "damagePassives",
             "activeProcBuffs"
         ]) {
             if (state[key] !== undefined) {
                 this[key] = state[key];
             }
         }
+
+        this.loadDamagePassives();
 
         if (this.playerStats && !this.statSources) {
             this.statSources = {
