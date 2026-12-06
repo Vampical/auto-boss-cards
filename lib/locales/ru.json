@@ -10,7 +10,7 @@
     "deckDamageBonus": " Урон при попадании: +{value}%.",
     "deckPiercing": " {stat}: +{value}.",
     "deckReference": " [Сопротивление для расчёта: {resistance}.]",
-    "deckPower": " Сила: +{power}; оценка прироста урона от карт и коллекций: {gain}% при {criticalChance}% критов.",
+    "deckPower": " Сила: +{power}; оценка прироста урона от карт и коллекций за 3:30: {gain}% при {criticalChance}% критов.",
     "stat_magicalDefense": "Магическая защита",
     "stat_physicalCritPower": "Физический крит. павер",
     "stat_magicalCritPower": "Магический крит. павер",

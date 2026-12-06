@@ -10,7 +10,7 @@
     "deckDamageBonus": " Hit damage: +{value}%.",
     "deckPiercing": " {stat}: +{value}.",
     "deckReference": " [Calculation resistance: {resistance}.]",
-    "deckPower": " Power: +{power}; estimated damage gain from cards and collections: {gain}% at {criticalChance}% critical hits.",
+    "deckPower": " Power: +{power}; estimated damage gain from cards and collections over 3:30: {gain}% at {criticalChance}% critical hits.",
     "stat_magicalDefense": "Magical defense",
     "stat_physicalCritPower": "Physical crit power",
     "stat_magicalCritPower": "Magical crit power",

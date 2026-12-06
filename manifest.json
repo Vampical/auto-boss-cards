@@ -2,23 +2,23 @@
     "files": {
         "README.en.md": "68c293442aae25b22578cb8e92df070018720c06ba84e46f0193e735e9f81867",
         "README.md": "3a37f871e3591ac5db1f58c781eddb2243b32082a17692672607260d697ab915",
-        "index.js": "b6bf90a667c0507305e99bafa0516779b1e29597c3b08bd7c3c7009ab002b112",
-        "lib/catalog.js": "31bf841d3b7170c3c650bf11b0827384f43cca4cbacdefad77c474d081c5613f",
+        "index.js": "662cce898e359bb7b0de5f954fc7404ff30c8558ee22fb12a0e322aa315dc066",
+        "lib/catalog.js": "505de3f5a81f82efa1d6f164ed99488813a5cbcc5a1f7f545481714882d987ee",
         "lib/damage.js": "2ca3cd4d66ecbfafc294f1b9b46d2e6c9ded810a9838b9003a4f89cc597d895c",
         "lib/effects.js": "6290316cf95fbe6a26ed24a05e1179c3f925f316a323a2d6bb924c4168c84ca9",
         "lib/i18n.js": "e67c99dad02e1461b7f6baca065bae6d7f6723dd0d3bd0e583db0a1b42a2384a",
-        "lib/locales/en.json": "1e6f8d2c20fc2ba012141299fd3c73fa1a7eea066ad4df555906e9eebce061ab",
-        "lib/locales/ru.json": "6d1a7a00ae24114b79347a0794e51967cc1bf47eebc0182be3048d7d67d7343a",
+        "lib/locales/en.json": "1eabadb11902510b67dad2ed7df05d127e723c2a0f031222f3ef10cca0aa9f1d",
+        "lib/locales/ru.json": "d4dcb3f4594e2a65ba2a85f9099911fc72e86732964a8eb1ba7d10aa4ca561dd",
         "lib/npc.js": "d3acd6563e6a2bb07c7a75379ca94f0eae22b94556d4067657f88483ce2f9f0e",
-        "lib/planner.js": "6c1372a0d05a5917d9e8ad5e9a39da847dc878649e06f789f79098aa0fa5ce74",
+        "lib/planner.js": "01a038ea7187eb967a60113769c696cd3c24d44e5cc9afb8577bc5983f4a0810",
         "lib/protocol.js": "13acedaf7bf82f0eda4e2ef9b71aaaf324bb617231e58859151fc53bb3a96fdf",
         "lib/settings.js": "48a42a90461d2673fc1353f802be07a0a14b8b84fc0b3ee803a0051c8630d141",
-        "module.json": "58ebac15fce790f2e534d89ba74ffcec67c02e689240fa489231f3943fb9131f",
+        "module.json": "1ff7debfc5806c1e3819cb79ea43793f535892209fe02dc0b698a63ddb2c261f",
         "lib/config.js": "9724bac33fec045ce8abe8417a332dcc233fc5bc6b76d2aa9dc8e36391be0e26",
         "lib/migration.js": "b17769879187e0d56f2ac89de1257ea3ecfec4a8de87a0b460c411551831d3a8",
         "lib/settings_ru.js": "199c166748082d8c4b22109d3830858d5a66ff3753a5945dc8ee671e882ca2fc",
-        "lib/abnormality.js": "9c1a46760273ba92e37567660df5d5d310b647f55aafc1abd36d139780d0a938",
+        "lib/abnormality.js": "cf39462c46cc1682984c6122c07f0caab586011f232874833770246d293fc411",
         "lib/passivity.js": "fd7d5974d8221e5f2f62f436b2b70b9e420657fcdb651fd9f8ab8e3526737983",
-        "lib/ordering.js": "418e70e2a818a1990adb96edc4fee5aad83a3968b7000790a5f7c8d199aec145"
+        "lib/ordering.js": "dd4b665e0d1ffc8bfc38c82ff4638d126d1c26c0e2901807d0ca623e7da91ee3"
     }
 }

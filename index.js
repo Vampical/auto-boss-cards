@@ -842,7 +842,8 @@ class NetworkMod {
         const context = {
             ...this.target.npc,
             useSpecies: this.mod.settings.useSpecies,
-            healerSupport
+            healerSupport,
+            criticalChance: mode.criticalChance
         };
 
         const equipped = this.presets.get(this.currentPreset);
@@ -910,7 +911,7 @@ class NetworkMod {
             const fixed = planCombines(this.catalog, this.registered, this.activeCombines, limits.combines, collectionMetrics, context, true);
 
             context.fixedEffects = mergeEffects(fixed.effects, {
-                additive: fixed.proc,
+                additive: fixed.scoredProc,
                 replacement: {}
             });
         }
