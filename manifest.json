@@ -1,9 +1,9 @@
 {
     "files": {
-        "README.en.md": "68c293442aae25b22578cb8e92df070018720c06ba84e46f0193e735e9f81867",
-        "README.md": "3a37f871e3591ac5db1f58c781eddb2243b32082a17692672607260d697ab915",
-        "index.js": "662cce898e359bb7b0de5f954fc7404ff30c8558ee22fb12a0e322aa315dc066",
-        "lib/catalog.js": "505de3f5a81f82efa1d6f164ed99488813a5cbcc5a1f7f545481714882d987ee",
+        "README.en.md": "4c11c7a42208f008e45e4c82fbd450734035991eb4574baadbfc2b4052ff3eae",
+        "README.md": "7e5f70f79ecdacfdf5fad6b02c3ac88e27f69aba679c5df2153441354036e740",
+        "index.js": "8e9f8f886f5348ce186d4093477801e431a2e20440c30af444262b4cacf5f96a",
+        "lib/catalog.js": "9f0b7fb868df231175ef7cfd8ac772f34f8f7eb851e471cecaa6a93dd3a164ec",
         "lib/damage.js": "2ca3cd4d66ecbfafc294f1b9b46d2e6c9ded810a9838b9003a4f89cc597d895c",
         "lib/effects.js": "6290316cf95fbe6a26ed24a05e1179c3f925f316a323a2d6bb924c4168c84ca9",
         "lib/i18n.js": "e67c99dad02e1461b7f6baca065bae6d7f6723dd0d3bd0e583db0a1b42a2384a",
@@ -12,13 +12,16 @@
         "lib/npc.js": "d3acd6563e6a2bb07c7a75379ca94f0eae22b94556d4067657f88483ce2f9f0e",
         "lib/planner.js": "01a038ea7187eb967a60113769c696cd3c24d44e5cc9afb8577bc5983f4a0810",
         "lib/protocol.js": "13acedaf7bf82f0eda4e2ef9b71aaaf324bb617231e58859151fc53bb3a96fdf",
-        "lib/settings.js": "48a42a90461d2673fc1353f802be07a0a14b8b84fc0b3ee803a0051c8630d141",
-        "module.json": "1ff7debfc5806c1e3819cb79ea43793f535892209fe02dc0b698a63ddb2c261f",
-        "lib/config.js": "9724bac33fec045ce8abe8417a332dcc233fc5bc6b76d2aa9dc8e36391be0e26",
-        "lib/migration.js": "b17769879187e0d56f2ac89de1257ea3ecfec4a8de87a0b460c411551831d3a8",
-        "lib/settings_ru.js": "199c166748082d8c4b22109d3830858d5a66ff3753a5945dc8ee671e882ca2fc",
+        "lib/settings.js": "5bc6d1e987865376491beda8fad2e59d030b6270b95b16f4df2fe207b21a6ed6",
+        "module.json": "ea6d62263d6fb5bbbc5bf1b80b2069fb2a89b440c84a0594740dd2109ff68ddd",
+        "lib/config.js": "1277424f19acfa4cc59ef4ff97d2500282e197c4fda3d8d245e6d095f4558216",
+        "lib/migration.js": "94826969dbb62cc34bd9033b72b26049a1ad9a11ae6767ba9acd752c7fe5fec3",
+        "lib/settings_ru.js": "dc4c03f89011b2de95143d1a17a2b1acac061447016b6f980f87f93d458c311e",
         "lib/abnormality.js": "cf39462c46cc1682984c6122c07f0caab586011f232874833770246d293fc411",
         "lib/passivity.js": "fd7d5974d8221e5f2f62f436b2b70b9e420657fcdb651fd9f8ab8e3526737983",
-        "lib/ordering.js": "dd4b665e0d1ffc8bfc38c82ff4638d126d1c26c0e2901807d0ca623e7da91ee3"
+        "lib/ordering.js": "10ff79623b1af4a1180c9e9276f0413c21abcb2bbcdf5fb88de041e15fbac92b",
+        "lib/dreadspire.js": "deaec95b8094a68b9387fb07f4cc4bbabdc7c15a9ef5c8ea31d52db38271e6e8",
+        "lib/optimizer.js": "ad612e99e0b26d0dc8cf2e1c98a3f200b61e6caffe5d7942f5c88d1c1f3bd7fa",
+        "lib/worker.js": "a83a90c20519324e770c0f7101a40c3d20811b21921261ad43135f4bdac0168f"
     }
 }

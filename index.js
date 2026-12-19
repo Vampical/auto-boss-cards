@@ -7,13 +7,15 @@ const protocol = require("./lib/protocol");
 
 const { spawnHostility } = require("./lib/npc");
 
-const { score, planDeck, planDamageDeck, planCombines, planLoadout, collectionPassives } = require("./lib/planner");
+const { collectionPassives } = require("./lib/planner");
+const { Optimizer } = require("./lib/optimizer");
+const dreadspire = require("./lib/dreadspire");
 
 const damage = require("./lib/damage");
 
 const { METHOD: ABNORMALITY_METHOD } = require("./lib/abnormality");
 
-const { mergeEffects, staticScore } = require("./lib/effects");
+const { staticScore } = require("./lib/effects");
 
 const { NAME, toolboxLanguage, text, statName, settingsStructure } = require("./lib/i18n");
 
@@ -62,7 +64,6 @@ class ClientMod {
             "levels",
             "combines",
             "bosses",
-            "bossZones",
             "speciesNames",
             "abnormalities",
             "ignoredProcIds",
@@ -91,6 +92,7 @@ class NetworkMod {
         this.mod = mod;
         this.language = toolboxLanguage();
         this.catalog = mod.clientMod.catalog;
+        this.optimizer = new Optimizer(this.catalog);
         mod.settings = settings.normalize(mod.settings);
         this.destroyed = false;
         this.gui = null;
@@ -145,6 +147,7 @@ class NetworkMod {
             };
 
             this.loading = Boolean(game.isInLoadingScreen);
+            this.continent = Number(game.me.zone || 0);
             this.requestSnapshots();
             this.loadDamageSkills();
         }
@@ -161,6 +164,7 @@ class NetworkMod {
             }));
 
             this.captureStatLoadout();
+            this.preloadDungeon();
             await Promise.all([...this.mobs.values()].filter(mob => mob.hostile !== false || mob.rank === 3)
                 .map(mob => this.inspectMob(
                     mob,
@@ -182,7 +186,11 @@ class NetworkMod {
 
     reset() {
         this.cancelTimers();
+        this.optimizer.reset();
         this.epoch++;
+        this.continent = 0;
+        this.calculating = null;
+        this.forecast = null;
 
         this.me = {
             gameId: null,
@@ -259,7 +267,13 @@ class NetworkMod {
         this.hook("S_SKILL_LIST", 2, event => {
             if (this.me.gameId === null) return;
 
-            this.learnedSkillRanks = damage.skillRanks(event.skills, this.learnedSkillRanks);
+            const previous = this.learnedSkillRanks;
+
+            this.learnedSkillRanks = damage.skillRanks(event.skills, previous);
+
+            if (previous && [...this.learnedSkillRanks].some(([id, rank]) => previous.get(id) !== rank)) {
+                this.invalidateCalculation();
+            }
 
             for (const skill of event.skills) {
                 const id = Number(skill.id);
@@ -273,21 +287,24 @@ class NetworkMod {
             this.schedule();
         });
 
-        this.hook("S_LOAD_TOPO", "event", () => {
+        this.hook("S_LOAD_TOPO", 3, event => {
             if (this.pending) {
                 this.cardsReady = false;
                 this.combinesReady = false;
             }
 
             this.cancelTimers();
+
+            if (this.optimizer.job) this.optimizer.stop();
+
+            this.continent = Number(event.zone || 0);
+            this.cancelSelection();
             this.epoch++;
             this.loading = true;
             this.me.loc = null;
             this.mobs.clear();
             this.goneMobs.clear();
             this.target = null;
-            this.selectionPending = false;
-            this.selectionPlan = null;
             this.blocked = false;
             this.lastNotice = "";
             this.lastSnapshotRequest = 0;
@@ -302,6 +319,7 @@ class NetworkMod {
             this.me.loc = event.loc;
             this.setAlive(event.alive);
             this.revivalPending = !event.alive;
+            this.preloadDungeon();
 
             if (!this.cardsReady || !this.combinesReady) {
                 this.requestSnapshots(true);
@@ -366,9 +384,19 @@ class NetworkMod {
             }
         }, true);
 
+        this.hook("S_DUNGEON_EVENT_MESSAGE", 2, event => {
+            if (this.continent === dreadspire.CONTINENT) this.prepareChallenge(dreadspire.fromMessage(event.message));
+        }, true);
+
         this.hook("S_SPAWN_NPC", "*", event => {
             if (event.status === 4) {
                 this.removeMob(event.gameId);
+
+                return;
+            }
+
+            if (this.continent === dreadspire.CONTINENT && event.huntingZoneId === dreadspire.ZONE && dreadspire.bossTemplate(event.templateId)) {
+                this.prepareChallenge(event.templateId);
 
                 return;
             }
@@ -398,6 +426,8 @@ class NetworkMod {
 
             if (this.target?.gameId === mob.gameId) {
                 this.target = mob.npc ? mob : null;
+
+                if (!this.target) this.cancelSelection();
             }
 
             if (mob.npc && !old?.loc && this.isEligible(mob)) {
@@ -488,14 +518,23 @@ class NetworkMod {
         ]) {
             this.hook(name, name === "C_CHANGE_CARD_PRESET" ? "event" : 1, () => {
                 this.appliedPassiveOrder = null;
-                this.selectionPending = false;
-                this.selectionPlan = null;
-                this.clearSchedule();
+
+                if (this.forecast) this.forecast.cancelled = true;
+
+                this.cancelSelection();
             });
         }
 
         this.hook("S_CARD_DATA", 1, event => {
             if (!this.isMe(event.gameId)) return;
+
+            const changedPreset = this.cardsReady && this.currentPreset !== event.currentPreset;
+
+            if (changedPreset) {
+                if (this.forecast) this.forecast.cancelled = true;
+
+                this.cancelSelection();
+            }
 
             this.registered = new Map(event.cards.map(card => [card.id, card.num]));
             this.presets = new Map(event.presets.map(preset => [preset.preset, new Set(preset.equippedCards.map(card => card.id))]));
@@ -508,11 +547,15 @@ class NetworkMod {
         });
 
         this.hook("S_REGISTER_CARD", 1, event => {
+            if (this.registered.get(event.id) !== event.num) this.invalidateCalculation();
+
             this.registered.set(event.id, event.num);
             this.schedule();
         });
 
         this.hook("S_CARD_COLLECTION_BOOK_LEVEL_UP", 1, event => {
+            if (this.collectionLevel !== event.collectionLevel) this.invalidateCalculation();
+
             this.collectionLevel = event.collectionLevel;
             this.schedule();
         });
@@ -525,13 +568,15 @@ class NetworkMod {
             if (previous === event.preset || !this.cardsReady) return;
 
             this.lastNotice = "";
-            this.selectionPending = false;
-            this.selectionPlan = null;
-            this.clearSchedule();
+
+            if (this.forecast) this.forecast.cancelled = true;
+
+            this.cancelSelection();
         });
 
         this.hook("S_CARD_DATA_RESET", 1, () => {
             this.cancelTimers();
+            this.cancelSelection();
             this.registered.clear();
             this.presets.clear();
             this.activeCombines.clear();
@@ -600,8 +645,7 @@ class NetworkMod {
 
         this.lifeEpoch++;
         this.revivalPending = true;
-        this.selectionPending = false;
-        this.selectionPlan = null;
+        this.cancelSelection();
 
         if (this.pending) {
             this.cardsReady = false;
@@ -619,6 +663,8 @@ class NetworkMod {
         const request = { key: JSON.stringify([equipment, learned]) };
 
         if (request.key === this.damagePassivesRequest?.key) return;
+
+        this.invalidateCalculation();
 
         this.damagePassivesRequest = request;
         this.damagePassivesLoading = true;
@@ -659,12 +705,105 @@ class NetworkMod {
         }
     }
 
-    requestSelection(allowed = true) {
-        this.selectionPending = Boolean(allowed && this.target && this.me.alive);
+    invalidateCalculation() {
+        this.calculating = null;
+
+        if (!this.selectionPlan?.started) this.selectionPlan = null;
+    }
+
+    cancelSelection() {
+        this.clearSchedule();
+        this.calculating = null;
+        this.selectionPending = false;
         this.selectionPlan = null;
+    }
+
+    requestSelection(allowed = true) {
+        this.cancelSelection();
+        this.selectionPending = Boolean(allowed && this.target && this.me.alive && this.mod.settings.enabled);
         this.blocked = false;
         this.lastNotice = "";
         this.schedule();
+    }
+
+    preloadDungeon() {
+        if (this.loading || !this.catalog.loaded || !this.continent || !this.mod.settings.enabled) return;
+
+        this.catalog.preloadDungeon(this.continent).catch(error => this.debug(`ContinentData: ${error.message || error}`));
+    }
+
+    clearForecast() {
+        if (this.forecastTimer) this.mod.clearTimeout(this.forecastTimer);
+
+        if (this.target === this.forecast) this.target = null;
+
+        this.forecastTimer = null;
+        this.forecast = null;
+    }
+
+    async prepareChallenge(phantom) {
+        const template = dreadspire.bossTemplate(phantom);
+
+        if (!template || this.continent !== dreadspire.CONTINENT || !this.me.alive || this.destroyed ||
+            !this.mod.settings.enabled || !this.mod.settings.detectOnSpawn || this.forecast?.template === template) return;
+
+        if (this.target && this.target !== this.forecast) return;
+
+        if (this.target) {
+            this.target = null;
+            this.cancelSelection();
+        }
+
+        this.clearForecast();
+
+        const prediction = {
+            gameId: `phantom-${phantom}`,
+            zone: dreadspire.ZONE,
+            template,
+            rank: 3,
+            npc: null
+        };
+        const life = this.lifeEpoch;
+
+        this.forecast = prediction;
+        this.forecastTimer = this.mod.setTimeout(() => {
+            if (this.target === prediction) {
+                this.target = null;
+                this.cancelSelection();
+            }
+
+            this.clearForecast();
+        }, 45000);
+
+        try {
+            await this.catalog.load();
+
+            if (this.forecast !== prediction) return;
+
+            if (!this.catalog.bosses.has(`${prediction.zone}:${template}`)) {
+                this.clearForecast();
+
+                return;
+            }
+
+            const npc = await this.catalog.npc(prediction.zone, template);
+
+            if (this.forecast !== prediction || this.target) return;
+
+            if (!npc?.isBoss || !this.mod.settings.detectOnSpawn || !this.mod.settings.enabled) {
+                this.clearForecast();
+
+                return;
+            }
+
+            prediction.npc = npc;
+            this.target = prediction;
+            this.requestSelection(life === this.lifeEpoch && !prediction.cancelled);
+        } catch (error) {
+            if (this.forecast === prediction) this.clearForecast();
+
+            this.debug(`Dreadspire: ${error.message || error}`);
+        }
     }
 
     async inspectMob(mob, confirmedBoss = mob.rank === 3, reselect = true) {
@@ -674,12 +813,13 @@ class NetworkMod {
         const lifeEpoch = this.lifeEpoch;
         const wasAlive = this.me.alive;
 
+        // A gauge can promote the shared NPC record during this lookup.
+        const wasEligible = this.isEligible(mob);
+
         try {
             const npc = await this.catalog.npc(mob.zone, mob.template, confirmedBoss);
 
             if (this.destroyed || epoch !== this.epoch || this.mobs.get(mob.gameId) !== mob) return;
-
-            const wasEligible = this.isEligible(mob);
 
             mob.npc = npc;
 
@@ -749,6 +889,20 @@ class NetworkMod {
             }
         }
 
+        if (this.forecast && best) {
+            const prepared = (this.target === this.forecast || this.forecast.cancelled) && best.zone === this.forecast.zone && best.template === this.forecast.template;
+
+            this.clearForecast();
+
+            if (prepared) {
+                this.target = best;
+
+                return;
+            }
+        }
+
+        if (!best && this.forecast && this.target === this.forecast && this.mod.settings.detectOnSpawn) return;
+
         if (best?.gameId === this.target?.gameId) return;
 
         this.target = best;
@@ -778,8 +932,7 @@ class NetworkMod {
 
         if (this.target?.gameId === id) {
             this.target = null;
-            this.selectionPending = false;
-            this.selectionPlan = null;
+            this.cancelSelection();
         }
 
         if (wasEligible) {
@@ -828,14 +981,16 @@ class NetworkMod {
         }
     }
 
-    plan() {
-        if (!this.catalog.loaded || !this.isEligible(this.target) || this.mobs.get(this.target.gameId) !== this.target || !this.cardsReady) return null;
+    preparePlan() {
+        if (!this.catalog.loaded || !this.isEligible(this.target) || !this.cardsReady) return null;
+
+        if (this.target !== this.forecast && this.mobs.get(this.target.gameId) !== this.target) return null;
 
         if (this.mod.settings.manageCombines && !this.combinesReady) return null;
 
         const limits = this.catalog.levels.get(this.collectionLevel);
         const mode = settings.selectionMode(this.mod.settings, this.me.job);
-        const { metrics, collectionMetrics, healerSupport, healerOffense, healerCrit, powerMode, damageMode } = mode;
+        const { metrics, healerSupport, powerMode } = mode;
 
         if (!limits || !metrics[0] || !this.presets.has(this.currentPreset)) return null;
 
@@ -907,64 +1062,14 @@ class NetworkMod {
             }
         }
 
-        if (!this.mod.settings.manageCombines) {
-            const fixed = planCombines(this.catalog, this.registered, this.activeCombines, limits.combines, collectionMetrics, context, true);
-
-            context.fixedEffects = mergeEffects(fixed.effects, {
-                additive: fixed.scoredProc,
-                replacement: {}
-            });
-        }
-
-        let deck = null;
-        let combines = null;
-        let applicationOrder = [];
-
-        if (this.mod.settings.manageCombines) {
-            ({ deck, combines, applicationOrder = [] } = planLoadout(this.catalog, this.registered, equipped, this.activeCombines, limits, metrics, collectionMetrics, {
-                ...context,
-                controlPassiveOrder: true,
-                optimizeDamage: powerMode,
-                collectionAuto: mode.collectionAuto
-            }));
-        } else {
-            deck = powerMode ? planDamageDeck(this.catalog, this.registered, equipped, limits, metrics, context) : planDeck(this.catalog, this.registered, equipped, limits, metrics, context);
-        }
-
-        let damageGain = null;
-        let cardHitDamageGain = 0;
-
-        if (context.damage) {
-            const baseline = damage.damageValue(context.damage);
-            const total = combines ? damage.damageValue(context.damage, combines.bonuses) : deck.damageScore;
-
-            if (baseline > 0 && Number.isFinite(total)) damageGain = total / baseline - 1;
-
-            if (deck.damageBonus) {
-                const totalHitBonus = combines ? combines.bonuses.damageBonus || 0 : deck.damageBonus + (context.fixedEffects?.additive.damageBonus || 0);
-                const withoutCards = (context.damage.damageBonus || 0) + totalHitBonus - deck.damageBonus;
-                const hitBase = damage.hitMultiplier(withoutCards);
-
-                if (hitBase > 0) cardHitDamageGain = damage.hitMultiplier(withoutCards + deck.damageBonus) / hitBase - 1;
-            }
-        }
-
         return {
-            deck,
-            combines,
-            applicationOrder,
-            metrics,
-            collectionMetrics,
+            registered: this.registered,
+            equipped,
+            activeCombines: this.activeCombines,
             limits,
-            damageMode,
-            powerMode,
-            damageGain,
-            cardHitDamageGain,
-            damageType: context.damage?.type,
-            criticalChance: context.damage?.criticalChance,
-            healerSupport,
-            healerOffense,
-            healerCrit
+            mode,
+            context,
+            manageCombines: this.mod.settings.manageCombines
         };
     }
 
@@ -1034,37 +1139,54 @@ class NetworkMod {
         return null;
     }
 
-    schedule(delay = this.mod.settings.operationDelay) {
-        if (this.destroyed || !this.selectionPending || this.timer || this.pending) return;
+    schedule(delay = 0) {
+        if (this.destroyed || !this.selectionPending || this.timer || this.pending || this.calculating || this.blocked) return;
+
+        if (this.selectionPlan && this.me.status === 1) return;
 
         this.timer = this.mod.setTimeout(() => {
             this.timer = null;
 
-            try {
-                this.reconcile();
-            } catch (error) {
+            this.reconcile().catch(error => {
                 this.blocked = true;
 
                 this.message(this.t("selectionStopped", {
                     error: error.message
                 }));
-            }
+            });
         }, delay);
     }
 
-    reconcile() {
+    async reconcile() {
         if (!this.selectionPending || !this.mod.settings.enabled || this.pending || this.blocked || this.loading || !this.me.alive) return;
 
-        const plan = this.selectionPlan || this.plan();
+        if (!this.selectionPlan) {
+            const input = this.preparePlan();
 
-        if (!plan) return;
+            if (!input) return;
 
-        if (this.me.status !== 1) {
-            this.selectionPlan = plan;
+            const task = this.optimizer.run(input);
+
+            this.calculating = task;
+
+            try {
+                const result = await task;
+
+                if (this.calculating !== task || !result) return;
+
+                this.selectionPlan = result;
+            } catch (error) {
+                if (this.calculating !== task) return;
+
+                throw error;
+            } finally {
+                if (this.calculating === task) this.calculating = null;
+            }
         }
 
+        const plan = this.selectionPlan;
         const operation = this.nextOperation(plan);
-        const notice = `${this.target.gameId}:${plan.metrics}:${plan.collectionMetrics}:${plan.deck.ids.slice()
+        const notice = `${this.target.zone}:${this.target.template}:${plan.metrics}:${plan.collectionMetrics}:${plan.deck.ids.slice()
             .sort()}:${plan.combines?.ids.slice()
             .sort()}`;
 
@@ -1113,6 +1235,7 @@ class NetworkMod {
             this.requestSnapshots();
         }, this.mod.settings.acknowledgementTimeout);
 
+        plan.started = true;
         this.pending = operation;
         this.appliedPassiveOrder = null;
         this.debug(`${operation.request}: ${JSON.stringify(payload, (_, value) => (typeof value === "bigint" ? String(value) : value))}`);
@@ -1137,6 +1260,7 @@ class NetworkMod {
 
         this.mod.clearTimeout(pending.timer);
         this.pending = null;
+        this.schedule(this.mod.settings.operationDelay);
     }
 
     confirmFromSnapshot() {
@@ -1159,6 +1283,7 @@ class NetworkMod {
         if (confirmed) {
             this.mod.clearTimeout(pending.timer);
             this.pending = null;
+            this.schedule(this.mod.settings.operationDelay);
         }
     }
 
@@ -1210,10 +1335,24 @@ class NetworkMod {
         }) : "") + this.t("deckReference", { resistance: damage.REFERENCE_RESISTANCE }) : "");
     }
 
-    preview() {
-        const plan = this.plan();
+    async preview() {
+        const target = this.target;
 
-        this.message(plan ? this.describePlan(plan) : this.status());
+        try {
+            const input = this.preparePlan();
+
+            if (!input) {
+                this.message(this.status());
+
+                return;
+            }
+
+            const plan = await (this.calculating || this.optimizer.run(input));
+
+            if (plan && this.target === target) this.message(this.describePlan(plan));
+        } catch (error) {
+            this.message(this.t("selectionStopped", { error: error.message }));
+        }
     }
 
     status() {
@@ -1283,6 +1422,8 @@ class NetworkMod {
                 ...this.mod.settings
             };
         }
+
+        if (!this.mod.settings.enabled || !this.mod.settings.detectOnSpawn) this.clearForecast();
 
         this.chooseTarget();
         this.requestSelection();
@@ -1364,6 +1505,7 @@ class NetworkMod {
 
     cancelTimers() {
         this.clearSchedule();
+        this.clearForecast();
 
         if (this.pending) {
             this.mod.clearTimeout(this.pending.timer);
@@ -1377,6 +1519,7 @@ class NetworkMod {
 
         for (const key of [
             "me",
+            "continent",
             "loading",
             "lifeEpoch",
             "revivalPending",
@@ -1404,6 +1547,12 @@ class NetworkMod {
         }
 
         state.blocked = Boolean(this.pending) || this.blocked;
+
+        if (this.forecast && state.target === this.forecast) {
+            state.target = null;
+            state.selectionPending = false;
+        }
+
         state.collectionEffectRevision = this.catalog.collectionEffectRevision;
         state.npcClassificationRevision = this.catalog.npcClassificationRevision;
 
@@ -1415,6 +1564,7 @@ class NetworkMod {
 
         for (const key of [
             "me",
+            "continent",
             "loading",
             "lifeEpoch",
             "revivalPending",
@@ -1478,6 +1628,8 @@ class NetworkMod {
 
     destructor() {
         this.destroyed = true;
+        this.cancelSelection();
+        this.optimizer.reset();
         this.epoch++;
         this.cancelTimers();
 

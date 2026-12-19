@@ -26,6 +26,10 @@ You can use `bosscards` instead of `bcards`.
 
 The module selects the nearest living boss or BAM when an eligible enemy appears, is killed or disappears. Bosses are identified by the boss gauge. Other monsters with the primary aggro indicator are BAMs regardless of size or elite status. Service objects, villagers and invulnerable mechanic actors without a resource or target information are excluded from selection, even if they have a boss gauge. Recognized shadow replicas of bosses do not trigger loadout changes either. Disabling BAM selection leaves automatic selection for bosses only. Only monsters with the primary aggro indicator, the yellow circle under the selected player, are eligible. The purple secondary-target circle does not replace this requirement. Selection does not wait for the circle to appear in combat. If the selected target changes, cards and collections are applied once. With several enemies present, the death or disappearance of the selected target causes a switch to the nearest surviving target.
 
+On dungeon entry the module looks up the bosses and BAMs in that dungeon. It calculates the set in the background and can reuse a previous result when the enemy species and size, character stats, available cards and selection settings match.
+
+In **Exalted Dreadspire**, the module starts equipping the next boss's set when Phantom appears or delivers the opening line. Enable boss detection on spawn to use this feature. When the expected boss appears, the module continues any changes still in progress and respects manual edits. If you miss the introduction, normal boss detection still works.
+
 Normal hits, enemy health changes, movement and stat updates do not reapply a completed set. Enemies that appear while the area is loading are considered after loading finishes.
 
 Character death cancels an unfinished selection. Resurrection alone does not start another card or collection change.
@@ -44,7 +48,7 @@ Power, physical and magical attack, crit power, the appropriate piercing and per
 
 The comparison starts from your character's stats without cards or collections. Equipped cards, permanent collection bonuses and their active buffs are removed from the baseline before evaluating a new set. With manual collection management, the effects you keep count once toward the evaluated set.
 
-The displayed percentage estimates the gain in average damage per hit relative to that baseline. The module weights normal and critical hits using typical class rates measured in Asura encounters. The selection message shows the rate used. Temporary buffs are evaluated while active, so the estimate does not represent overall damage across the fight.
+The displayed percentage estimates the gain in average damage per hit relative to that baseline. The module weights normal and critical hits using typical class rates measured in Asura encounters. The selection message shows the rate used. For a 3 minute 30 second fight, the estimate accounts for the activation chance, duration and cooldown of temporary buffs. Permanent bonuses count for the entire fight.
 
 ## Collections and healers
 
@@ -59,6 +63,8 @@ For Priest and Mystic, **Magical Defense** selects general magical defense to im
 With damage selection enabled, magical defense is maximized first, then offensive benefit breaks ties. Remaining cost and slots may be used for offensive cards. Collections are compared by their total magical defense from permanent bonuses and compatible temporary buffs, with damage also breaking ties. With damage selection disabled, only cards that increase general magical defense are selected.
 
 Priest and Mystic offensive modes, including **Magical Crit Power**, attack, piercing and Power, completely exclude magical defense from selection goals, including the tiebreaker stat and separate collection priorities. With damage selection enabled, cards and automatically managed collections are selected together for the greatest combined gain of the corresponding damage type. With it disabled, the chosen stat is maximized.
+
+Each change waits for confirmation of the previous one. There is no extra delay by default. Upgrading changes the previous default of 120 ms to 0 ms and preserves other values. During combat the module keeps the calculated set and waits until combat ends.
 
 ## Additional settings
 
