@@ -44,6 +44,7 @@
     "statusCombat": "in combat — the server forbids changes",
     "statusBlocked": "paused after an error; bcards refresh",
     "statusPending": "waiting for {reply}",
+    "statusRecovery": "waiting to finish an interrupted loadout change",
     "statusTarget": "target {zone}:{template}, speciesId={species}",
     "statusNoTarget": "waiting for a boss / BAM",
     "guiUnavailable": "The GUI requires graphical Toolbox. Settings are stored in config.json.",

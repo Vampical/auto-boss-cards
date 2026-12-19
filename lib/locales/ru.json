@@ -44,6 +44,7 @@
     "statusCombat": "в бою — смена недоступна на сервере",
     "statusBlocked": "пауза после ошибки; bcards refresh",
     "statusPending": "ожидание {reply}",
+    "statusRecovery": "ожидание завершения прерванной смены набора",
     "statusTarget": "цель {zone}:{template}, speciesId={species}",
     "statusNoTarget": "ожидание босса / БАМа",
     "guiUnavailable": "Окно доступно в графической версии Toolbox. Настройки хранятся в config.json.",

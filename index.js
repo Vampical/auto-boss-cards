@@ -358,6 +358,8 @@ class NetworkMod {
 
             if (previous === 1 && event.status !== 1) {
                 this.blocked = false;
+
+                if (this.selectionPending) this.resumeAfterCombat();
             }
 
             this.schedule();
@@ -534,7 +536,7 @@ class NetworkMod {
         this.hook("S_CARD_DATA", 1, event => {
             if (!this.isMe(event.gameId)) return;
 
-            const changedPreset = this.cardsReady && this.currentPreset !== event.currentPreset;
+            const changedPreset = (this.cardsReady || this.selectionPlan?.started) && this.currentPreset !== event.currentPreset;
 
             if (changedPreset) {
                 if (this.forecast) this.forecast.cancelled = true;
@@ -570,7 +572,7 @@ class NetworkMod {
 
             this.currentPreset = event.preset;
 
-            if (previous === event.preset || !this.cardsReady) return;
+            if (previous === event.preset || !this.cardsReady && !this.selectionPlan?.started) return;
 
             this.lastNotice = "";
 
@@ -717,10 +719,18 @@ class NetworkMod {
     }
 
     cancelSelection() {
+        this.clearSnapshotRetry();
         this.scheduled = null;
         this.calculating = null;
         this.selectionPending = false;
         this.selectionPlan = null;
+    }
+
+    releaseTarget() {
+        this.target = null;
+
+        // A partially applied set must survive its target until it is confirmed or superseded.
+        if (!this.selectionPlan?.started) this.cancelSelection();
     }
 
     requestSelection(allowed = true) {
@@ -840,10 +850,7 @@ class NetworkMod {
 
         this.forecast = prediction;
         this.forecastTimer = this.mod.setTimeout(() => {
-            if (this.target === prediction) {
-                this.target = null;
-                this.cancelSelection();
-            }
+            if (this.target === prediction) this.releaseTarget();
 
             this.clearForecast();
         }, 45000);
@@ -978,18 +985,17 @@ class NetworkMod {
 
         if (best?.gameId === this.target?.gameId) return;
 
+        if (!best) return this.releaseTarget();
+
         this.target = best;
         this.requestSelection(allowed);
-
-        if (best) {
-            this.debug(this.t("targetDebug", {
-                zone: best.zone,
-                template: best.template,
-                species: best.npc.species,
-                kind: best.npc.isBoss ? "boss" : "BAM",
-                rank: best.rank
-            }));
-        }
+        this.debug(this.t("targetDebug", {
+            zone: best.zone,
+            template: best.template,
+            species: best.npc.species,
+            kind: best.npc.isBoss ? "boss" : "BAM",
+            rank: best.rank
+        }));
     }
 
     removeMob(id) {
@@ -1003,10 +1009,7 @@ class NetworkMod {
 
         this.mobs.delete(id);
 
-        if (this.target?.gameId === id) {
-            this.target = null;
-            this.cancelSelection();
-        }
+        if (this.target?.gameId === id) this.releaseTarget();
 
         if (wasEligible) {
             this.chooseTarget();
@@ -1029,6 +1032,31 @@ class NetworkMod {
                 error: error.message
             }));
         }
+    }
+
+    resumeAfterCombat() {
+        // A short fight can end before the acknowledgement deadline.
+        if (this.pending) {
+            this.recoverBatch(this.pending);
+        } else if (this.selectionPlan?.started && (!this.cardsReady || !this.combinesReady)) {
+            this.requestSnapshots(true);
+        } else return;
+
+        if (this.cardsReady && this.combinesReady) return;
+
+        // Retry only the state request. Never resend a change without checking the actual slots.
+        this.clearSnapshotRetry();
+        this.snapshotRetry = this.mod.setTimeout(() => {
+            this.snapshotRetry = null;
+
+            if (this.selectionPending && (!this.cardsReady || !this.combinesReady)) this.requestSnapshots(true);
+        }, this.mod.settings.acknowledgementTimeout);
+    }
+
+    clearSnapshotRetry() {
+        if (this.snapshotRetry != null) this.mod.clearTimeout(this.snapshotRetry);
+
+        this.snapshotRetry = null;
     }
 
     activeCollectionPassives() {
@@ -1210,21 +1238,17 @@ class NetworkMod {
 
         const plan = this.selectionPlan;
         const preset = this.currentPreset;
+
+        if (plan.started) {
+            if (!this.cardsReady || !this.combinesReady || this.me.status === 1) return;
+
+            if (plan.preset !== preset || !this.presets.has(preset)) return this.cancelSelection();
+        }
+
         const changes = buildChanges(plan, preset, this.presets.get(preset), this.activeCombines, this.appliedPassiveOrder);
         const needed = changes.operations.length > 0;
-        const notice = `${this.target.zone}:${this.target.template}:${plan.metrics}:${plan.collectionMetrics}:${plan.deck.ids.slice()
-            .sort()}:${plan.combines?.ids.slice()
-            .sort()}`;
 
-        if (notice !== this.lastNotice) {
-            this.lastNotice = notice;
-
-            if (this.mod.settings.notifications) {
-                this.message(
-                    `${this.mod.settings.dryRun ? this.t("previewPrefix") : ""}${this.describePlan(plan)}${needed && this.me.status === 1 ? this.t("afterCombat") : ""}`
-                );
-            }
-        }
+        if (!plan.started) this.notifyPlan(plan, needed);
 
         if (!needed || this.mod.settings.dryRun) {
             this.cancelSelection();
@@ -1234,6 +1258,22 @@ class NetworkMod {
         }
 
         if (this.me.status !== 1) this.sendChanges(plan, changes);
+    }
+
+    notifyPlan(plan, needed) {
+        const notice = `${this.target.zone}:${this.target.template}:${plan.metrics}:${plan.collectionMetrics}:${plan.deck.ids.slice()
+            .sort()}:${plan.combines?.ids.slice()
+            .sort()}`;
+
+        if (notice === this.lastNotice) return;
+
+        this.lastNotice = notice;
+
+        if (this.mod.settings.notifications) {
+            this.message(
+                `${this.mod.settings.dryRun ? this.t("previewPrefix") : ""}${this.describePlan(plan)}${needed && this.me.status === 1 ? this.t("afterCombat") : ""}`
+            );
+        }
     }
 
     sendChanges(plan, changes) {
@@ -1246,6 +1286,7 @@ class NetworkMod {
         };
 
         plan.started = true;
+        plan.preset = batch.preset;
         this.pending = batch;
         this.appliedPassiveOrder = null;
 
@@ -1302,6 +1343,8 @@ class NetworkMod {
     confirmFromSnapshot(kind) {
         const batch = this.pending;
 
+        if (this.cardsReady && this.combinesReady) this.clearSnapshotRetry();
+
         if (!batch) return this.schedule();
 
         const cards = kind === "card";
@@ -1340,23 +1383,25 @@ class NetworkMod {
         this.schedule();
     }
 
-    failBatch(batch, message) {
-        if (this.pending !== batch) return;
-
+    recoverBatch(batch) {
         this.mod.clearTimeout(batch.timer);
         this.pending = null;
         this.cardsReady = false;
         this.combinesReady = false;
         this.appliedPassiveOrder = null;
+        this.requestSnapshots(true);
+    }
 
-        if (this.selectionPlan === batch.plan) {
+    failBatch(batch, message) {
+        if (this.pending !== batch) return;
+
+        if (this.selectionPlan === batch.plan && this.me.status !== 1) {
             this.blocked = true;
-            this.selectionPlan = null;
-            this.selectionPending = this.me.status === 1;
+            this.cancelSelection();
             this.message(message);
         }
 
-        this.requestSnapshots(true);
+        this.recoverBatch(batch);
     }
 
     describePlan(plan) {
@@ -1457,6 +1502,8 @@ class NetworkMod {
         if (this.blocked) {
             states.push(this.t("statusBlocked"));
         }
+
+        if (this.selectionPlan?.started && !this.pending) states.push(this.t("statusRecovery"));
 
         if (this.pending) {
             states.push(this.t("statusPending", {
@@ -1573,6 +1620,7 @@ class NetworkMod {
 
     cancelTimers() {
         this.scheduled = null;
+        this.clearSnapshotRetry();
         this.clearForecast();
 
         if (this.pending) {

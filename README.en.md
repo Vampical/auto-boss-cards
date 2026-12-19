@@ -38,7 +38,9 @@ Character death cancels an unfinished selection. Resurrection alone does not sta
 
 If your character is in combat, changes wait until combat ends. The module sends the required changes in order without waiting between requests and checks each confirmation. If a request fails or a confirmation is missing, it fetches the current deck and collections again. Use `bcards refresh` to retry manually.
 
-The module changes your current card preset. You can manually remove a card or disable a collection after application. Your choice remains until the next target change or an explicit request to select again. A manual action cancels a pending selection. Changes already sent can still complete.
+If combat interrupts a change already in progress, the module checks your cards and collections against the chosen set and finishes the change after combat. This also works for short fights and when the boss dies or disappears. If another target takes priority, the module uses that target's set instead.
+
+The module changes your current card preset. Manually changing a card, collection or preset cancels pending selection and recovery. Changes already sent can still complete. Your choice remains until the next target change or an explicit request to select again.
 
 ## How cards are selected
 
