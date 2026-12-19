@@ -2,11 +2,11 @@
     "name": "auto-boss-cards",
     "author": "Vampic",
     "description": "Automatically selects owned cards and collection effects for bosses and BAMs, with English and Russian settings.",
-    "version": "1.7.1",
+    "version": "1.7.3",
     "options": {
         "cliName": "Auto Boss Cards",
         "guiName": "Auto Boss Cards",
-        "settingsVersion": 4,
+        "settingsVersion": 5,
         "settingsFile": "config.json",
         "settingsMigrator": "./lib/migration.js",
         "reloadable": true

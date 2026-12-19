@@ -97,7 +97,7 @@ class NetworkMod {
         this.destroyed = false;
         this.gui = null;
         this.hooks = [];
-        this.timer = null;
+        this.scheduled = null;
         this.pending = null;
         this.epoch = 0;
         this.reset();
@@ -542,8 +542,7 @@ class NetworkMod {
             this.collectionLevel = event.collectionLevel;
             this.cardsReady = true;
             this.captureStatLoadout();
-            this.confirmFromSnapshot();
-            this.schedule();
+            this.confirmFromSnapshot("card");
         });
 
         this.hook("S_REGISTER_CARD", 1, event => {
@@ -603,7 +602,6 @@ class NetworkMod {
                 }
 
                 this.acknowledge(name, event);
-                this.schedule();
             });
         }
 
@@ -613,8 +611,7 @@ class NetworkMod {
             this.activeCombines = new Set(event.combineList.map(combine => combine.id));
             this.combinesReady = true;
             this.captureStatLoadout();
-            this.confirmFromSnapshot();
-            this.schedule();
+            this.confirmFromSnapshot("collection");
         });
 
         for (const [name, add] of [
@@ -629,7 +626,6 @@ class NetworkMod {
                 }
 
                 this.acknowledge(name, event);
-                this.schedule();
             });
         }
     }
@@ -712,7 +708,7 @@ class NetworkMod {
     }
 
     cancelSelection() {
-        this.clearSchedule();
+        this.scheduled = null;
         this.calculating = null;
         this.selectionPending = false;
         this.selectionPlan = null;
@@ -1139,22 +1135,30 @@ class NetworkMod {
         return null;
     }
 
-    schedule(delay = 0) {
-        if (this.destroyed || !this.selectionPending || this.timer || this.pending || this.calculating || this.blocked) return;
+    schedule() {
+        if (this.destroyed || !this.selectionPending || this.scheduled || this.pending || this.calculating || this.blocked) return;
 
         if (this.selectionPlan && this.me.status === 1) return;
 
-        this.timer = this.mod.setTimeout(() => {
-            this.timer = null;
+        const run = () => {
+            if (this.scheduled !== run) return;
 
-            this.reconcile().catch(error => {
-                this.blocked = true;
+            this.scheduled = null;
+            this.runSelection();
+        };
 
-                this.message(this.t("selectionStopped", {
-                    error: error.message
-                }));
-            });
-        }, delay);
+        this.scheduled = run;
+        queueMicrotask(run);
+    }
+
+    runSelection() {
+        this.reconcile().catch(error => {
+            this.blocked = true;
+
+            this.message(this.t("selectionStopped", {
+                error: error.message
+            }));
+        });
     }
 
     async reconcile() {
@@ -1256,35 +1260,36 @@ class NetworkMod {
     acknowledge(name, event) {
         const pending = this.pending;
 
-        if (!pending || pending.reply !== name || pending.id !== event.id || pending.preset !== undefined && pending.preset !== event.preset) return;
+        if (!pending) return this.schedule();
 
-        this.mod.clearTimeout(pending.timer);
-        this.pending = null;
-        this.schedule(this.mod.settings.operationDelay);
+        if (pending.reply !== name || pending.id !== event.id || pending.preset !== undefined && pending.preset !== event.preset) return;
+
+        this.finishOperation();
     }
 
-    confirmFromSnapshot() {
+    confirmFromSnapshot(kind) {
         const pending = this.pending;
 
-        if (!pending) return;
+        if (!pending) return this.schedule();
 
-        let confirmed = false;
+        const card = pending.preset !== undefined;
 
-        if (pending.preset !== undefined) {
-            const equipped = this.presets.get(pending.preset);
+        if (card !== (kind === "card")) return;
 
-            if (equipped) {
-                confirmed = equipped.has(pending.id) === (pending.request === "C_MOUNT_CARD");
-            }
-        } else if (this.combinesReady) {
-            confirmed = this.activeCombines.has(pending.id) === (pending.request === "C_ACTIVATE_CARD_COMBINE_LIST");
-        }
+        const active = card ? this.presets.get(pending.preset) : this.activeCombines;
+        const adding = pending.request === "C_MOUNT_CARD" || pending.request === "C_ACTIVATE_CARD_COMBINE_LIST";
 
-        if (confirmed) {
-            this.mod.clearTimeout(pending.timer);
-            this.pending = null;
-            this.schedule(this.mod.settings.operationDelay);
-        }
+        if (active?.has(pending.id) === adding) this.finishOperation();
+    }
+
+    finishOperation() {
+        this.mod.clearTimeout(this.pending.timer);
+        this.pending = null;
+
+        // The target may have changed while the previous operation was in flight.
+        if (!this.selectionPlan) return this.schedule();
+
+        if (this.me.status !== 1) this.runSelection();
     }
 
     describePlan(plan) {
@@ -1495,16 +1500,8 @@ class NetworkMod {
         }
     }
 
-    clearSchedule() {
-        if (this.timer) {
-            this.mod.clearTimeout(this.timer);
-        }
-
-        this.timer = null;
-    }
-
     cancelTimers() {
-        this.clearSchedule();
+        this.scheduled = null;
         this.clearForecast();
 
         if (this.pending) {

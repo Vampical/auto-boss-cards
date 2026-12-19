@@ -64,7 +64,7 @@ With damage selection enabled, magical defense is maximized first, then offensiv
 
 Priest and Mystic offensive modes, including **Magical Crit Power**, attack, piercing and Power, completely exclude magical defense from selection goals, including the tiebreaker stat and separate collection priorities. With damage selection enabled, cards and automatically managed collections are selected together for the greatest combined gain of the corresponding damage type. With it disabled, the chosen stat is maximized.
 
-Each change waits for confirmation of the previous one. There is no extra delay by default. Upgrading changes the previous default of 120 ms to 0 ms and preserves other values. During combat the module keeps the calculated set and waits until combat ends.
+The module starts each change as soon as the previous one is confirmed. During combat it keeps the calculated set and waits until combat ends.
 
 ## Additional settings
 
