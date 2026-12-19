@@ -9,6 +9,7 @@ const { spawnHostility } = require("./lib/npc");
 
 const { collectionPassives } = require("./lib/planner");
 const { Optimizer } = require("./lib/optimizer");
+const { buildChanges, matches } = require("./lib/changes");
 const dreadspire = require("./lib/dreadspire");
 
 const damage = require("./lib/damage");
@@ -189,6 +190,8 @@ class NetworkMod {
         this.optimizer.reset();
         this.epoch++;
         this.continent = 0;
+        this.dungeon = null;
+        this.warmupQueued = false;
         this.calculating = null;
         this.forecast = null;
 
@@ -297,6 +300,8 @@ class NetworkMod {
 
             if (this.optimizer.job) this.optimizer.stop();
 
+            this.dungeon = null;
+            this.optimizer.cancelWarmup();
             this.continent = Number(event.zone || 0);
             this.cancelSelection();
             this.epoch++;
@@ -492,7 +497,8 @@ class NetworkMod {
             };
 
             this.captureStatLoadout();
-            this.schedule();
+
+            if (this.selectionPending || this.me.status !== 1) this.schedule();
         });
 
         for (const name of ["S_ABNORMALITY_BEGIN", "S_ABNORMALITY_REFRESH"]) {
@@ -571,6 +577,7 @@ class NetworkMod {
             if (this.forecast) this.forecast.cancelled = true;
 
             this.cancelSelection();
+            this.scheduleWarmup();
         });
 
         this.hook("S_CARD_DATA_RESET", 1, () => {
@@ -641,6 +648,7 @@ class NetworkMod {
 
         this.lifeEpoch++;
         this.revivalPending = true;
+        this.optimizer.cancelWarmup();
         this.cancelSelection();
 
         if (this.pending) {
@@ -702,6 +710,7 @@ class NetworkMod {
     }
 
     invalidateCalculation() {
+        this.optimizer.cancelWarmup();
         this.calculating = null;
 
         if (!this.selectionPlan?.started) this.selectionPlan = null;
@@ -717,15 +726,83 @@ class NetworkMod {
     requestSelection(allowed = true) {
         this.cancelSelection();
         this.selectionPending = Boolean(allowed && this.target && this.me.alive && this.mod.settings.enabled);
+
+        if (this.selectionPending) this.optimizer.cancelWarmup();
+
         this.blocked = false;
         this.lastNotice = "";
         this.schedule();
     }
 
-    preloadDungeon() {
+    async preloadDungeon() {
         if (this.loading || !this.catalog.loaded || !this.continent || !this.mod.settings.enabled) return;
 
-        this.catalog.preloadDungeon(this.continent).catch(error => this.debug(`ContinentData: ${error.message || error}`));
+        const epoch = this.epoch;
+
+        try {
+            const dungeon = await this.catalog.preloadDungeon(this.continent);
+
+            if (this.destroyed || epoch !== this.epoch || !dungeon?.size) return;
+
+            this.dungeon = dungeon;
+            this.scheduleWarmup();
+        } catch (error) {
+            this.debug(`ContinentData: ${error.message || error}`);
+        }
+    }
+
+    scheduleWarmup() {
+        if (!this.dungeon || this.warmupQueued || this.destroyed) return;
+
+        this.warmupQueued = true;
+        queueMicrotask(() => {
+            this.warmupQueued = false;
+            this.warmDungeon().catch(error => this.debug(`Warmup: ${error.message || error}`));
+        });
+    }
+
+    async warmDungeon() {
+        const config = this.mod.settings;
+
+        if (!this.dungeon || this.destroyed || this.loading || !this.me.alive || !config.enabled || this.blocked ||
+            this.selectionPending || this.pending || this.calculating) return;
+
+        const inputs = new Map();
+        const floors = new Map();
+        const registered = new Map(this.registered);
+        const equipped = new Set(this.presets.get(this.currentPreset));
+        const activeCombines = new Set(this.activeCombines);
+
+        for (const [zone, templates] of this.dungeon) {
+            for (const [template, npc] of templates) {
+                if (!npc.isBoss && !(config.includeBams && npc.isBam)) continue;
+
+                const key = `${npc.size}:${config.useSpecies ? npc.species : 0}`;
+
+                if (!inputs.has(key)) {
+                    const input = this.prepareInput(npc);
+
+                    if (!input) return;
+
+                    inputs.set(key, {
+                        ...input,
+                        registered,
+                        equipped,
+                        activeCombines
+                    });
+                }
+
+                if (this.continent === dreadspire.CONTINENT && zone === dreadspire.ZONE && npc.isBoss) {
+                    floors.set(template, key);
+                }
+            }
+        }
+
+        if (!inputs.size) return;
+
+        const sequence = [...floors.keys()].sort((a, b) => a - b).map(template => floors.get(template));
+
+        await this.optimizer.warm(inputs, sequence);
     }
 
     clearForecast() {
@@ -982,6 +1059,12 @@ class NetworkMod {
 
         if (this.target !== this.forecast && this.mobs.get(this.target.gameId) !== this.target) return null;
 
+        return this.prepareInput(this.target.npc);
+    }
+
+    prepareInput(npc) {
+        if (!this.catalog.loaded || !this.cardsReady) return null;
+
         if (this.mod.settings.manageCombines && !this.combinesReady) return null;
 
         const limits = this.catalog.levels.get(this.collectionLevel);
@@ -991,7 +1074,8 @@ class NetworkMod {
         if (!limits || !metrics[0] || !this.presets.has(this.currentPreset)) return null;
 
         const context = {
-            ...this.target.npc,
+            size: npc.size,
+            species: this.mod.settings.useSpecies ? npc.species : 0,
             useSpecies: this.mod.settings.useSpecies,
             healerSupport,
             criticalChance: mode.criticalChance
@@ -1069,74 +1153,10 @@ class NetworkMod {
         };
     }
 
-    nextOperation(plan) {
-        const wanted = new Set(plan.deck.ids);
-        const equipped = this.presets.get(this.currentPreset);
-        const wantedCombines = plan.combines ? new Set(plan.combines.ids) : null;
-        const operation = (kind, id, mount) => (kind === "card" ? {
-            request: mount ? "C_MOUNT_CARD" : "C_UNMOUNT_CARD",
-            reply: mount ? "S_MOUNT_CARD" : "S_UNMOUNT_CARD",
-            id,
-            preset: this.currentPreset
-        } : {
-            request: mount ? "C_ACTIVATE_CARD_COMBINE_LIST" : "C_DEACTIVATE_CARD_COMBINE_LIST",
-            reply: mount ? "S_ACTIVATE_CARD_COMBINE_LIST" : "S_DEACTIVATE_CARD_COMBINE_LIST",
-            id
-        });
-
-        if (plan.applicationOrder?.length && !plan.orderReset) {
-            plan.orderKey = JSON.stringify([this.currentPreset, [...wanted].sort(), [...wantedCombines].sort(), plan.applicationOrder]);
-            plan.orderReset = {
-                clearing: plan.orderKey !== this.appliedPassiveOrder,
-                cards: plan.applicationOrder.filter(item => item.kind === "card").map(item => item.id),
-                collections: plan.applicationOrder.filter(item => item.kind === "collection").map(item => item.id)
-            };
-        }
-
-        if (plan.orderReset?.clearing) {
-            for (const id of plan.orderReset.cards) {
-                if (equipped.has(id)) return operation("card", id, false);
-            }
-
-            for (const id of plan.orderReset.collections) {
-                if (this.activeCombines.has(id)) return operation("collection", id, false);
-            }
-
-            plan.orderReset.clearing = false;
-        }
-
-        for (const id of equipped) {
-            if (!wanted.has(id)) return operation("card", id, false);
-        }
-
-        // Finish removals before adding an ordered group, so freed slots cannot reverse its writes.
-        if (wantedCombines) {
-            for (const id of this.activeCombines) {
-                if (!wantedCombines.has(id)) return operation("collection", id, false);
-            }
-        }
-
-        for (const item of plan.applicationOrder || []) {
-            if (!(item.kind === "card" ? equipped : this.activeCombines).has(item.id)) return operation(item.kind, item.id, true);
-        }
-
-        for (const id of wanted) {
-            if (!equipped.has(id)) return operation("card", id, true);
-        }
-
-        if (plan.combines) {
-            for (const id of wantedCombines) {
-                if (!this.activeCombines.has(id)) return operation("collection", id, true);
-            }
-        }
-
-        if (plan.orderKey) this.appliedPassiveOrder = plan.orderKey;
-
-        return null;
-    }
-
     schedule() {
-        if (this.destroyed || !this.selectionPending || this.scheduled || this.pending || this.calculating || this.blocked) return;
+        if (!this.selectionPending) return this.scheduleWarmup();
+
+        if (this.destroyed || this.scheduled || this.pending || this.calculating || this.blocked) return;
 
         if (this.selectionPlan && this.me.status === 1) return;
 
@@ -1189,7 +1209,9 @@ class NetworkMod {
         }
 
         const plan = this.selectionPlan;
-        const operation = this.nextOperation(plan);
+        const preset = this.currentPreset;
+        const changes = buildChanges(plan, preset, this.presets.get(preset), this.activeCombines, this.appliedPassiveOrder);
+        const needed = changes.operations.length > 0;
         const notice = `${this.target.zone}:${this.target.template}:${plan.metrics}:${plan.collectionMetrics}:${plan.deck.ids.slice()
             .sort()}:${plan.combines?.ids.slice()
             .sort()}`;
@@ -1199,97 +1221,142 @@ class NetworkMod {
 
             if (this.mod.settings.notifications) {
                 this.message(
-                    `${this.mod.settings.dryRun ? this.t("previewPrefix") : ""}${this.describePlan(plan)}${operation && this.me.status === 1 ? this.t("afterCombat") : ""}`
+                    `${this.mod.settings.dryRun ? this.t("previewPrefix") : ""}${this.describePlan(plan)}${needed && this.me.status === 1 ? this.t("afterCombat") : ""}`
                 );
             }
         }
 
-        if (!operation || this.mod.settings.dryRun) {
-            this.selectionPending = false;
-            this.selectionPlan = null;
+        if (!needed || this.mod.settings.dryRun) {
+            this.cancelSelection();
+            this.scheduleWarmup();
 
             return;
         }
 
-        if (this.me.status === 1) return;
+        if (this.me.status !== 1) this.sendChanges(plan, changes);
+    }
 
-        const payload = {
-            id: operation.id
+    sendChanges(plan, changes) {
+        const batch = {
+            plan,
+            preset: this.currentPreset,
+            orderKey: changes.orderKey,
+            remaining: [],
+            sending: true
         };
 
-        if (operation.preset !== undefined) {
-            payload.preset = operation.preset;
-        }
+        plan.started = true;
+        this.pending = batch;
+        this.appliedPassiveOrder = null;
 
-        if (operation.request === "C_MOUNT_CARD") {
-            payload.gameId = this.me.gameId;
-        }
+        // The entire ordered sequence shares a deadline. Each reply clears only its own operation.
+        batch.timer = this.mod.setTimeout(() => {
+            if (this.pending !== batch) return;
 
-        operation.timer = this.mod.setTimeout(() => {
-            if (this.pending !== operation) return;
-
-            this.pending = null;
-            this.blocked = true;
-
-            this.message(this.t("noAcknowledgement", {
-                request: operation.request,
-                id: operation.id
-            }));
-
-            this.requestSnapshots();
+            this.failBatch(batch, this.t("noAcknowledgement", batch.remaining[0]));
         }, this.mod.settings.acknowledgementTimeout);
 
-        plan.started = true;
-        this.pending = operation;
-        this.appliedPassiveOrder = null;
-        this.debug(`${operation.request}: ${JSON.stringify(payload, (_, value) => (typeof value === "bigint" ? String(value) : value))}`);
-
         try {
-            if (this.mod.send(operation.request, 1, payload) === false) throw new Error(this.t("sendFailed"));
-        } catch (error) {
-            this.mod.clearTimeout(operation.timer);
-            this.pending = null;
-            this.blocked = true;
+            for (const operation of changes.operations) {
+                if (this.pending !== batch) return;
 
-            this.message(this.t("changesStopped", {
+                if (this.selectionPlan !== plan || this.me.status === 1) break;
+
+                const payload = { id: operation.id };
+
+                if (operation.preset !== undefined) payload.preset = operation.preset;
+
+                if (operation.request === "C_MOUNT_CARD") payload.gameId = this.me.gameId;
+
+                batch.remaining.push(operation);
+                this.debug(`${operation.request}: ${JSON.stringify(payload, (_, value) => (typeof value === "bigint" ? String(value) : value))}`);
+
+                if (this.mod.send(operation.request, 1, payload) === false) throw new Error(this.t("sendFailed"));
+            }
+        } catch (error) {
+            this.failBatch(batch, this.t("changesStopped", {
                 error: error.message
             }));
+
+            return;
         }
+
+        batch.sending = false;
+        this.finishBatch(batch);
     }
 
     acknowledge(name, event) {
-        const pending = this.pending;
+        const batch = this.pending;
 
-        if (!pending) return this.schedule();
+        if (!batch) return this.schedule();
 
-        if (pending.reply !== name || pending.id !== event.id || pending.preset !== undefined && pending.preset !== event.preset) return;
+        const index = batch.remaining.findIndex(operation => operation.reply === name && operation.id === event.id &&
+            (operation.preset === undefined || operation.preset === event.preset));
 
-        this.finishOperation();
+        if (index < 0) return;
+
+        batch.remaining.splice(index, 1);
+        this.finishBatch(batch);
     }
 
     confirmFromSnapshot(kind) {
-        const pending = this.pending;
+        const batch = this.pending;
 
-        if (!pending) return this.schedule();
+        if (!batch) return this.schedule();
 
-        const card = pending.preset !== undefined;
+        const cards = kind === "card";
+        const active = cards ? this.presets.get(batch.preset) : this.activeCombines;
 
-        if (card !== (kind === "card")) return;
+        if (!active) return;
 
-        const active = card ? this.presets.get(pending.preset) : this.activeCombines;
-        const adding = pending.request === "C_MOUNT_CARD" || pending.request === "C_ACTIVATE_CARD_COMBINE_LIST";
+        batch.remaining = batch.remaining.filter((operation, index, remaining) => {
+            if ((operation.preset !== undefined) !== cards || active.has(operation.id) !== operation.add) return true;
 
-        if (active?.has(pending.id) === adding) this.finishOperation();
+            // An unchanged snapshot cannot prove that a passive was removed and installed again.
+            return operation.add && remaining.some(other => other.preset === operation.preset && other.id === operation.id && !other.add);
+        });
+        this.finishBatch(batch);
     }
 
-    finishOperation() {
-        this.mod.clearTimeout(this.pending.timer);
+    finishBatch(batch) {
+        if (this.pending !== batch || batch.sending || batch.remaining.length) return;
+
+        const plan = batch.plan;
+
+        if (this.selectionPlan === plan) {
+            if (batch.preset !== this.currentPreset || !matches(plan.deck.ids, this.presets.get(batch.preset)) ||
+                plan.combines && !matches(plan.combines.ids, this.activeCombines)) {
+                this.failBatch(batch, this.t("loadoutMismatch"));
+
+                return;
+            }
+
+            this.appliedPassiveOrder = batch.orderKey;
+            this.cancelSelection();
+        }
+
+        this.mod.clearTimeout(batch.timer);
         this.pending = null;
+        this.schedule();
+    }
 
-        // The target may have changed while the previous operation was in flight.
-        if (!this.selectionPlan) return this.schedule();
+    failBatch(batch, message) {
+        if (this.pending !== batch) return;
 
-        if (this.me.status !== 1) this.runSelection();
+        this.mod.clearTimeout(batch.timer);
+        this.pending = null;
+        this.cardsReady = false;
+        this.combinesReady = false;
+        this.appliedPassiveOrder = null;
+
+        if (this.selectionPlan === batch.plan) {
+            this.blocked = true;
+            this.selectionPlan = null;
+            this.selectionPending = this.me.status === 1;
+            this.message(message);
+        }
+
+        this.requestSnapshots(true);
     }
 
     describePlan(plan) {
@@ -1393,7 +1460,7 @@ class NetworkMod {
 
         if (this.pending) {
             states.push(this.t("statusPending", {
-                reply: this.pending.reply
+                reply: this.pending.remaining[0]?.reply
             }));
         }
 
@@ -1429,6 +1496,10 @@ class NetworkMod {
         }
 
         if (!this.mod.settings.enabled || !this.mod.settings.detectOnSpawn) this.clearForecast();
+
+        this.optimizer.cancelWarmup();
+
+        if (this.mod.settings.enabled && !this.dungeon) this.preloadDungeon();
 
         this.chooseTarget();
         this.requestSelection();

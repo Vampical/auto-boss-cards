@@ -30,6 +30,7 @@
     "afterCombat": " Смена после выхода из боя.",
     "noAcknowledgement": "Нет подтверждения {request} ({id}). Подбор приостановлен; bcards refresh — перечитать состояние и повторить.",
     "sendFailed": "Toolbox не отправил пакет",
+    "loadoutMismatch": "Подтверждённый набор отличается от расчётного. Состояние запрошено заново. Для повтора используйте bcards refresh.",
     "changesStopped": "Смена остановлена: {error}",
     "unchanged": "без смены",
     "plan": "{zone}:{template} ({species}). Карты: {cards} ({stat}: +{value}); коллекции: {collections}.",

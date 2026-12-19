@@ -30,6 +30,7 @@
     "afterCombat": " Changes will be applied after combat.",
     "noAcknowledgement": "No acknowledgement for {request} ({id}). Selection paused; use bcards refresh to reload state and retry.",
     "sendFailed": "Toolbox did not send the packet",
+    "loadoutMismatch": "The confirmed set differs from the planned set. Requested fresh card and collection data. Use bcards refresh to retry.",
     "changesStopped": "Changes stopped: {error}",
     "unchanged": "unchanged",
     "plan": "{zone}:{template} ({species}). Cards: {cards} ({stat}: +{value}); collections: {collections}.",

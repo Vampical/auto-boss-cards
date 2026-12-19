@@ -26,7 +26,9 @@ You can use `bosscards` instead of `bcards`.
 
 The module selects the nearest living boss or BAM when an eligible enemy appears, is killed or disappears. Bosses are identified by the boss gauge. Other monsters with the primary aggro indicator are BAMs regardless of size or elite status. Service objects, villagers and invulnerable mechanic actors without a resource or target information are excluded from selection, even if they have a boss gauge. Recognized shadow replicas of bosses do not trigger loadout changes either. Disabling BAM selection leaves automatic selection for bosses only. Only monsters with the primary aggro indicator, the yellow circle under the selected player, are eligible. The purple secondary-target circle does not replace this requirement. Selection does not wait for the circle to appear in combat. If the selected target changes, cards and collections are applied once. With several enemies present, the death or disappearance of the selected target causes a switch to the nearest surviving target.
 
-On dungeon entry the module looks up the bosses and BAMs in that dungeon. It calculates the set in the background and can reuse a previous result when the enemy species and size, character stats, available cards and selection settings match.
+When you enter a dungeon, the module prepares card and collection sets for its bosses and BAMs in the background. Enemies of the same species and size share a calculation. In Dreadspire it also considers the set you may have equipped on the previous floor. Preparing sets leaves your deck unchanged.
+
+When a target appears, the module checks whether the prepared set still fits your current stats, learned skills, available and equipped cards, collections and settings. If a new calculation is needed, it takes priority.
 
 In **Exalted Dreadspire**, the module starts equipping the next boss's set when Phantom appears or delivers the opening line. Enable boss detection on spawn to use this feature. When the expected boss appears, the module continues any changes still in progress and respects manual edits. If you miss the introduction, normal boss detection still works.
 
@@ -34,7 +36,9 @@ Normal hits, enemy health changes, movement and stat updates do not reapply a co
 
 Character death cancels an unfinished selection. Resurrection alone does not start another card or collection change.
 
-If your character is in combat, changes wait until combat ends. The module changes your current card preset. After application, you can manually remove a card or disable a collection: your choice remains until the next target change or an explicit request to select again. A manual action also stops any remaining changes in an unfinished application.
+If your character is in combat, changes wait until combat ends. The module sends the required changes in order without waiting between requests and checks each confirmation. If a request fails or a confirmation is missing, it fetches the current deck and collections again. Use `bcards refresh` to retry manually.
+
+The module changes your current card preset. You can manually remove a card or disable a collection after application. Your choice remains until the next target change or an explicit request to select again. A manual action cancels a pending selection. Changes already sent can still complete.
 
 ## How cards are selected
 
@@ -63,8 +67,6 @@ For Priest and Mystic, **Magical Defense** selects general magical defense to im
 With damage selection enabled, magical defense is maximized first, then offensive benefit breaks ties. Remaining cost and slots may be used for offensive cards. Collections are compared by their total magical defense from permanent bonuses and compatible temporary buffs, with damage also breaking ties. With damage selection disabled, only cards that increase general magical defense are selected.
 
 Priest and Mystic offensive modes, including **Magical Crit Power**, attack, piercing and Power, completely exclude magical defense from selection goals, including the tiebreaker stat and separate collection priorities. With damage selection enabled, cards and automatically managed collections are selected together for the greatest combined gain of the corresponding damage type. With it disabled, the chosen stat is maximized.
-
-The module starts each change as soon as the previous one is confirmed. During combat it keeps the calculated set and waits until combat ends.
 
 ## Additional settings
 

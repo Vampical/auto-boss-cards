@@ -1,19 +1,19 @@
 {
     "files": {
-        "README.en.md": "9c9e650180b1f348aa9aba1d2e90567c194949b8aa124cdf3255c6d89117888f",
-        "README.md": "f8dd9ef6806ff646690782181649bd49c56cf521ed586be1633c307bc9a6a408",
-        "index.js": "68cb16a8e96a1b5ee8d9c146b495303a29b5ebafa9c446f80c446e1b5d2d9a8f",
-        "lib/catalog.js": "9f0b7fb868df231175ef7cfd8ac772f34f8f7eb851e471cecaa6a93dd3a164ec",
+        "README.en.md": "310a095219ff41ab3243ad8963d51d0c95c847a7fda2366cf11345411a7b1ede",
+        "README.md": "809de50a32bf136ca21ff1165e834fe961a5fdcde5bb01f58e8fbbd665e023c5",
+        "index.js": "1d2732ec90cdc538f2ac089e164c8e5c30e16ebe0108b4b9cba3fff9382bb051",
+        "lib/catalog.js": "160fcbed64790c253f42b4417fe4f58df5c75b105648a859502e71778278c17d",
         "lib/damage.js": "2ca3cd4d66ecbfafc294f1b9b46d2e6c9ded810a9838b9003a4f89cc597d895c",
         "lib/effects.js": "6290316cf95fbe6a26ed24a05e1179c3f925f316a323a2d6bb924c4168c84ca9",
         "lib/i18n.js": "e67c99dad02e1461b7f6baca065bae6d7f6723dd0d3bd0e583db0a1b42a2384a",
-        "lib/locales/en.json": "1eabadb11902510b67dad2ed7df05d127e723c2a0f031222f3ef10cca0aa9f1d",
-        "lib/locales/ru.json": "d4dcb3f4594e2a65ba2a85f9099911fc72e86732964a8eb1ba7d10aa4ca561dd",
+        "lib/locales/en.json": "213ce689c62f7883f9c6c477f6503ccbaa572b31f3ca605e23c594f9afeeb217",
+        "lib/locales/ru.json": "453ac6c60223fc841372163988b6de5599404f3f522f349366f1093d21857a86",
         "lib/npc.js": "d3acd6563e6a2bb07c7a75379ca94f0eae22b94556d4067657f88483ce2f9f0e",
         "lib/planner.js": "01a038ea7187eb967a60113769c696cd3c24d44e5cc9afb8577bc5983f4a0810",
         "lib/protocol.js": "13acedaf7bf82f0eda4e2ef9b71aaaf324bb617231e58859151fc53bb3a96fdf",
         "lib/settings.js": "16fe1d8a5e3481120e157aa0e7c8a85cb3c3a2d7529e40bad5ad176f3723bb58",
-        "module.json": "385bdda5e34d285f9e11e9060dbb5f2cb117ff323c92b03671021b8f36400678",
+        "module.json": "1ade510454e7e339162c5ae4318ffc3e3301cd48a52e4625013e2fc43a344961",
         "lib/config.js": "253fe00ac161e1d69114c4c6ccb3533602ce992715088704dcb50cd74a99771e",
         "lib/migration.js": "b17769879187e0d56f2ac89de1257ea3ecfec4a8de87a0b460c411551831d3a8",
         "lib/settings_ru.js": "5100a40e02f94c0f377688f93bb47f41bb85d2f7fc4438c29fe05f674024b332",
@@ -21,7 +21,8 @@
         "lib/passivity.js": "fd7d5974d8221e5f2f62f436b2b70b9e420657fcdb651fd9f8ab8e3526737983",
         "lib/ordering.js": "10ff79623b1af4a1180c9e9276f0413c21abcb2bbcdf5fb88de041e15fbac92b",
         "lib/dreadspire.js": "deaec95b8094a68b9387fb07f4cc4bbabdc7c15a9ef5c8ea31d52db38271e6e8",
-        "lib/optimizer.js": "ad612e99e0b26d0dc8cf2e1c98a3f200b61e6caffe5d7942f5c88d1c1f3bd7fa",
-        "lib/worker.js": "a83a90c20519324e770c0f7101a40c3d20811b21921261ad43135f4bdac0168f"
+        "lib/optimizer.js": "21029e77bd933d7d0b406a95cdf6d5aa0ea129b9efd386bfe4618ba5e12395b1",
+        "lib/worker.js": "a83a90c20519324e770c0f7101a40c3d20811b21921261ad43135f4bdac0168f",
+        "lib/changes.js": "c3aca1b40192170d4ad086b56a8defd707eff8f755c85732a7df7a9ed852f982"
     }
 }
